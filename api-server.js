@@ -11,16 +11,40 @@ const API_KEY = process.env.CB_API_KEY || "";
 const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS || 45000);
 const ROOT = __dirname;
 
-const PROVIDERS = [
-  { id: "castle", name: "Castle", file: "castle.js" },
-  { id: "moviebox", name: "MovieBox", file: "moviebox.js" },
-  { id: "vegamovies", name: "VegaMovies", file: "vegamovies.js" }
-];
+// Load enabled providers from the repository manifest instead of maintaining
+// a second, incomplete hardcoded provider list.
+const MANIFEST_PATH = path.join(ROOT, "manifest.json");
+let manifestProviders = [];
+try {
+  const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
+  manifestProviders = Array.isArray(manifest.providers) ? manifest.providers : [];
+} catch (error) {
+  console.error("[startup] could not read manifest.json:", error.message);
+}
 
 const loadedProviders = new Map();
-for (const provider of PROVIDERS) {
+for (const entry of manifestProviders) {
+  if (entry.enabled !== true) continue;
+
+  const provider = {
+    id: String(entry.id || "").trim().toLowerCase(),
+    name: String(entry.name || entry.id || "Unknown provider"),
+    file: String(entry.filename || ""),
+    supportedTypes: Array.isArray(entry.supportedTypes)
+      ? entry.supportedTypes.map(type => String(type).toLowerCase())
+      : ["movie", "tv"]
+  };
+
+  if (!provider.id || !provider.file) {
+    console.warn("[startup] skipping provider with missing id or filename");
+    continue;
+  }
+
   try {
-    const modulePath = path.join(ROOT, "providers", provider.file);
+    const modulePath = path.resolve(ROOT, provider.file);
+    if (!modulePath.startsWith(path.join(ROOT, "providers") + path.sep)) {
+      throw new Error("Provider filename is outside providers directory");
+    }
     const loaded = require(modulePath);
     if (typeof loaded.getStreams !== "function") {
       throw new Error("Provider does not export getStreams()");
@@ -170,9 +194,10 @@ async function handle(req, res) {
 
     const requested = (url.searchParams.get("providers") || "")
       .split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
-    const selected = requested.length
-      ? [...loadedProviders.values()].filter(provider => requested.includes(provider.id))
-      : [...loadedProviders.values()];
+    const selected = [...loadedProviders.values()].filter(provider =>
+      provider.supportedTypes.includes(request.mediaType) &&
+      (!requested.length || requested.includes(provider.id))
+    );
 
     if (selected.length === 0) {
       return sendJson(res, 400, { success: false, error: "No matching providers are available" });
