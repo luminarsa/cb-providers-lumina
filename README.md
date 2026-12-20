@@ -141,3 +141,47 @@ This repository is built upon, inspired by, and grateful to the open-source comm
 
 - **License**: Licensed under the **GNU General Public License v3.0**.
 - **Disclaimer**: This repository does not host any video files or media content. All providers scrape publicly accessible third-party search engines and APIs. Users are solely responsible for ensuring compliance with applicable copyright and local laws.
+
+
+---
+
+## Lumina HTTP Stream API
+
+This fork includes an HTTP API for the Lumina Media Source Aggregator. The API invokes the existing Castle, MovieBox, and VegaMovies provider modules and returns only direct MP4 and M3U8 URLs.
+
+### Deployment
+
+Use Node.js 18 or newer and run:
+
+```bash
+npm install
+npm start
+```
+
+The service listens on the platform-provided `PORT` (or port 3000 locally). Optional environment variables:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `PORT` | `3000` | HTTP listening port |
+| `HOST` | `0.0.0.0` | Listening interface |
+| `PROVIDER_TIMEOUT_MS` | `45000` | Maximum wait per provider |
+| `CB_API_KEY` | empty | Optional API key; when set, stream routes require `X-API-Key` or Bearer authentication |
+
+### API endpoints
+
+- `GET /health` — service health and loaded providers.
+- `GET /api/providers` — list of enabled API extractors.
+- `GET /api/stream/movie/{tmdb_id}` — movie extraction.
+- `GET /api/stream/tv/{tmdb_id}/{season}/{episode}` — TV episode extraction.
+
+Optionally restrict a request to selected extractors using `?providers=castle,moviebox`.
+
+Example TV request:
+
+```text
+GET /api/stream/tv/124364/4/5
+```
+
+The response includes `streams`, `streams_count`, and per-provider success information. Each returned stream contains `provider`, `url`, `type` (`mp4` or `m3u8`), `quality`, `language`, `subtitles`, and `headers`.
+
+The API does not proxy media. It returns the provider's extracted URL and playback headers. A URL being returned does not guarantee that every player can play it; the required headers and the destination server's access rules still apply.
